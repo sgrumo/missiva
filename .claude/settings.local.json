@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(mix:*)",
-      "Bash(elixir --version)"
+      "Bash(elixir --version)",
+      "Bash(make up *)"
     ]
   }
 }

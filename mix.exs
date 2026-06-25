@@ -58,6 +58,7 @@ defmodule Averziano.MixProject do
 
       # Auth
       {:joken, "~> 2.6"},
+      {:argon2_elixir, "~> 4.0"},
 
       # CORS
       {:corsica, "~> 2.1"},
