@@ -1,5 +1,12 @@
 import Config
 
+config :missiva, Missiva.Vault,
+  ciphers: [
+    default:
+      {Cloak.Ciphers.AES.GCM,
+       tag: "AES.GCM.V1", key: Base.decode64!("LYvWPmWrxnpO9kKTwzpqumQ+tva3j9KyVRcVkxphkF0=")}
+  ]
+
 config :missiva, Missiva.Repo,
   username: "postgres",
   password: "postgres",

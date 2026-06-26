@@ -17,6 +17,8 @@ defmodule Missiva.Accounts.Tenant do
 
     has_one :operator, Missiva.Accounts.Operator
     has_many :api_keys, Missiva.Accounts.ApiKey
+    has_many :channel_configs, Missiva.Channels.ChannelConfig
+    has_many :messages, Missiva.Messaging.Message
 
     timestamps(type: :utc_datetime)
   end

@@ -60,6 +60,10 @@ defmodule Missiva.MixProject do
       {:joken, "~> 2.6"},
       {:argon2_elixir, "~> 4.0"},
 
+      # Encryption at rest
+      {:cloak, "~> 1.1"},
+      {:cloak_ecto, "~> 1.3"},
+
       # CORS
       {:corsica, "~> 2.1"},
 

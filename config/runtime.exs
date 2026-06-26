@@ -55,6 +55,18 @@ if config_env() == :prod do
 
   host = System.get_env("PHX_HOST") || "example.com"
 
+  cloak_key =
+    System.get_env("CLOAK_KEY") ||
+      raise """
+      environment variable CLOAK_KEY is missing.
+      Generate one with: mix run -e "IO.puts(Base.encode64(:crypto.strong_rand_bytes(32)))"
+      """
+
+  config :missiva, Missiva.Vault,
+    ciphers: [
+      default: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: Base.decode64!(cloak_key)}
+    ]
+
   config :missiva, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :missiva, MissivaWeb.Endpoint,

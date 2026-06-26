@@ -9,6 +9,7 @@ defmodule Missiva.Application do
       [
         MissivaWeb.Telemetry,
         Missiva.Repo,
+        Missiva.Vault,
         telemetry_ui_child(),
         {DNSCluster, query: Application.get_env(:missiva, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Missiva.PubSub},

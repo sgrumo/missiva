@@ -5,6 +5,10 @@ defmodule Missiva.Factory do
   alias Missiva.Accounts.ApiKey
   alias Missiva.Accounts.Operator
   alias Missiva.Accounts.Tenant
+  alias Missiva.Channels.ChannelConfig
+  alias Missiva.Channels.ProviderCredential
+  alias Missiva.Messaging.DeliveryEvent
+  alias Missiva.Messaging.Message
 
   @default_password "factory-password-123"
 
@@ -47,6 +51,46 @@ defmodule Missiva.Factory do
       key_prefix: String.slice(token, 0, 12),
       status: :active,
       tenant: build(:tenant)
+    }
+  end
+
+  @spec channel_config_factory() :: ChannelConfig.t()
+  def channel_config_factory do
+    %ChannelConfig{
+      channel: :sms,
+      enabled: true,
+      rate_limit: 60,
+      settings: %{},
+      tenant: build(:tenant)
+    }
+  end
+
+  @spec provider_credential_factory() :: ProviderCredential.t()
+  def provider_credential_factory do
+    %ProviderCredential{
+      channel: :sms,
+      name: sequence(:provider_name, &"Provider #{&1}"),
+      credentials: %{"api_key" => "secret-#{System.unique_integer([:positive])}"},
+      status: :active
+    }
+  end
+
+  @spec message_factory() :: Message.t()
+  def message_factory do
+    %Message{
+      channel: :sms,
+      status: :queued,
+      masked_recipient: "+39••••••12",
+      tenant: build(:tenant)
+    }
+  end
+
+  @spec delivery_event_factory() :: DeliveryEvent.t()
+  def delivery_event_factory do
+    %DeliveryEvent{
+      status: :queued,
+      occurred_at: DateTime.truncate(DateTime.utc_now(), :second),
+      message: build(:message)
     }
   end
 end
