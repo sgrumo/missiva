@@ -35,7 +35,9 @@ defmodule Missiva.Accounts.Admin do
     |> put_password_hash()
   end
 
-  defp put_password_hash(%Ecto.Changeset{valid?: true, changes: %{password: password}} = changeset) do
+  defp put_password_hash(
+         %Ecto.Changeset{valid?: true, changes: %{password: password}} = changeset
+       ) do
     changeset
     |> put_change(:hashed_password, Argon2.hash_pwd_salt(password))
     |> delete_change(:password)

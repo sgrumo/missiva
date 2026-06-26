@@ -49,7 +49,9 @@ defmodule Missiva.Accounts.Operator do
     |> validate_length(:password, min: 12, max: 128)
   end
 
-  defp put_password_hash(%Ecto.Changeset{valid?: true, changes: %{password: password}} = changeset) do
+  defp put_password_hash(
+         %Ecto.Changeset{valid?: true, changes: %{password: password}} = changeset
+       ) do
     changeset
     |> put_change(:hashed_password, Argon2.hash_pwd_salt(password))
     |> delete_change(:password)
