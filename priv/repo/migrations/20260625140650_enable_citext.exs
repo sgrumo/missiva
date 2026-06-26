@@ -1,4 +1,4 @@
-defmodule Averziano.Repo.Migrations.EnableCitext do
+defmodule Missiva.Repo.Migrations.EnableCitext do
   use Ecto.Migration
 
   def change do

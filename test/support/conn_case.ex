@@ -1,21 +1,21 @@
-defmodule AverzianoWeb.ConnCase do
+defmodule MissivaWeb.ConnCase do
   use ExUnit.CaseTemplate
 
   using do
     quote do
-      @endpoint AverzianoWeb.Endpoint
+      @endpoint MissivaWeb.Endpoint
 
-      use AverzianoWeb, :verified_routes
+      use MissivaWeb, :verified_routes
 
       import Plug.Conn
       import Phoenix.ConnTest
-      import AverzianoWeb.ConnCase
-      import Averziano.Factory
+      import MissivaWeb.ConnCase
+      import Missiva.Factory
     end
   end
 
   setup tags do
-    Averziano.DataCase.setup_sandbox(tags)
+    Missiva.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 

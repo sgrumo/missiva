@@ -1,4 +1,4 @@
-defmodule Averziano.Repo.Migrations.CreateAdmins do
+defmodule Missiva.Repo.Migrations.CreateAdmins do
   use Ecto.Migration
 
   def change do

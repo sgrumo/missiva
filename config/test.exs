@@ -1,19 +1,19 @@
 import Config
 
-config :averziano, Averziano.Repo,
+config :missiva, Missiva.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  database: "averziano_test#{System.get_env("MIX_TEST_PARTITION")}",
+  database: "missiva_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
 
-config :averziano, AverzianoWeb.Endpoint,
+config :missiva, MissivaWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base: "EVEX4cfEOFNvRIZ20m+9b+NWkfb6vzDcAUukWY1TS6LEwuWcTLCDfu4wqcn1hZLs",
   server: false
 
-config :averziano, token_verifier: Averziano.Auth.TokenMock
+config :missiva, token_verifier: Missiva.Auth.TokenMock
 
 config :logger, level: :warning
 

@@ -1,26 +1,26 @@
-defmodule Averziano.DataCase do
+defmodule Missiva.DataCase do
   use ExUnit.CaseTemplate
 
   using do
     quote do
-      alias Averziano.Repo
+      alias Missiva.Repo
 
       import Ecto
       import Ecto.Changeset
       import Ecto.Query
-      import Averziano.DataCase
-      import Averziano.Factory
+      import Missiva.DataCase
+      import Missiva.Factory
     end
   end
 
   setup tags do
-    Averziano.DataCase.setup_sandbox(tags)
+    Missiva.DataCase.setup_sandbox(tags)
     :ok
   end
 
   @spec setup_sandbox(map()) :: :ok
   def setup_sandbox(tags) do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Averziano.Repo, shared: not tags[:async])
+    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Missiva.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end
 

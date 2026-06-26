@@ -3,7 +3,9 @@
     "allow": [
       "Bash(mix:*)",
       "Bash(elixir --version)",
-      "Bash(make up *)"
+      "Bash(make up *)",
+      "Bash(grep -vE \"_build|deps/|\\\\.git/|node_modules|\\\\.ex$|\\\\.exs$|\\\\.js$|\\\\.json$|\\\\.heex$|\\\\.md$|\\\\.yml$|\\\\.yaml$|\\\\.css$\")",
+      "Bash(docker exec *)"
     ]
   }
 }

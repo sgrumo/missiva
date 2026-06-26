@@ -1,4 +1,4 @@
-defmodule Averziano.Repo.Migrations.CreateOperators do
+defmodule Missiva.Repo.Migrations.CreateOperators do
   use Ecto.Migration
 
   def change do

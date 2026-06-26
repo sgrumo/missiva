@@ -1,4 +1,4 @@
-defmodule Averziano.Repo.Migrations.CreateTenants do
+defmodule Missiva.Repo.Migrations.CreateTenants do
   use Ecto.Migration
 
   def change do

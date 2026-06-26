@@ -1,9 +1,9 @@
-defmodule Averziano.MixProject do
+defmodule Missiva.MixProject do
   use Mix.Project
 
   def project do
     [
-      app: :averziano,
+      app: :missiva,
       version: "0.1.0",
       elixir: "~> 1.19",
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -26,7 +26,7 @@ defmodule Averziano.MixProject do
 
   def application do
     [
-      mod: {Averziano.Application, []},
+      mod: {Missiva.Application, []},
       extra_applications: [:logger, :runtime_tools]
     ]
   end
@@ -97,10 +97,10 @@ defmodule Averziano.MixProject do
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
-      "assets.build": ["tailwind averziano", "esbuild averziano"],
+      "assets.build": ["tailwind missiva", "esbuild missiva"],
       "assets.deploy": [
-        "tailwind averziano --minify",
-        "esbuild averziano --minify",
+        "tailwind missiva --minify",
+        "esbuild missiva --minify",
         "phx.digest"
       ]
     ]
