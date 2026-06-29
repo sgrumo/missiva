@@ -19,6 +19,7 @@ defmodule Missiva.Accounts.Tenant do
     has_many :api_keys, Missiva.Accounts.ApiKey
     has_many :channel_configs, Missiva.Channels.ChannelConfig
     has_many :messages, Missiva.Messaging.Message
+    has_many :webhooks, Missiva.Webhooks.Webhook
 
     timestamps(type: :utc_datetime)
   end

@@ -9,6 +9,7 @@ defmodule Missiva.Factory do
   alias Missiva.Channels.ProviderCredential
   alias Missiva.Messaging.DeliveryEvent
   alias Missiva.Messaging.Message
+  alias Missiva.Webhooks.Webhook
 
   @default_password "factory-password-123"
 
@@ -91,6 +92,17 @@ defmodule Missiva.Factory do
       status: :queued,
       occurred_at: DateTime.truncate(DateTime.utc_now(), :second),
       message: build(:message)
+    }
+  end
+
+  @spec webhook_factory() :: Webhook.t()
+  def webhook_factory do
+    %Webhook{
+      type: :inbound,
+      url: sequence(:webhook_url, &"https://example.com/hooks/#{&1}"),
+      secret: "whsec_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false),
+      enabled: true,
+      tenant: build(:tenant)
     }
   end
 end
