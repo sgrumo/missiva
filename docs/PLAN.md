@@ -46,7 +46,7 @@ App renamed to **Missiva** (`:missiva`, modules `Missiva` / `MissivaWeb`). Postg
 
 ## Next steps (not started) — suggested order
 
-### 1. Web layer — REST messaging API
+### 1. Web layer — REST messaging API ✅ COMPLETE
 The API surface from DESIDERATA §3.1. Wire the deferred decisions here.
 - ~~**API-key auth plug**~~ ✅ DONE. `MissivaWeb.Plugs.Auth` does bearer API-key auth via
   `Accounts.verify_api_key/1`, calls `touch_api_key/1` on every request (no throttle — chosen),
@@ -63,14 +63,29 @@ The API surface from DESIDERATA §3.1. Wire the deferred decisions here.
   Tests: `test/missiva_web/controllers/message_controller_test.exs`.
   **OPEN-1 remainder still deferred**: key **scope** kept per-tenant, **TTL** kept "forever".
   Content body field accepted but not persisted/dispatched (blind relay; dispatch is Step 2).
-- **GET status** → `Messaging.get_message/2` + delivery-event history.
-- **Inbound + DLR webhooks (provider → us)**: verify provider signatures (FR-IN-4); resolve
-  **OPEN-3** (which tenant/channel a shared provider callback maps to — likely per-config
-  webhook path/token); map DLR via `Messaging.get_message_by_provider_id/1` →
-  `record_event/2`; forward normalized inbound to the tenant webhook.
-- **Outbound webhook signing (us → tenant)**: design **OPEN-5** signing scheme using
-  `Webhook.secret`.
+- ~~**GET status**~~ ✅ DONE. `GET /api/messages/:id` → `MessageController.show` →
+  `Messaging.get_message/2` (now preloads `delivery_events` oldest→newest; guards invalid UUID →
+  404; tenant-scoped, 404 on miss/cross-tenant). `MessageJSON.status/1` adds an `events` array
+  (`status` + `occurred_at` only — `provider_raw_status` stays internal). Events on GET only;
+  POST stays lean. Tests in `message_controller_test.exs`.
+  Status webhook push (FR-STAT-4) deferred per DESIDERATA §5.3.
+- ~~**Inbound + DLR webhooks (provider → us)**~~ ✅ DONE (channel-agnostic plumbing).
+  `POST /api/webhooks/:token` (public scope). **OPEN-3 resolved**: per-`ChannelConfig`
+  **inbound token** (hashed `inbound_token_hash` + prefix, virtual `inbound_token`, rotatable
+  via `Channels.rotate_inbound_token/1`; `fetch_channel_config_by_inbound_token/1` requires
+  enabled config + active tenant). **Adapter seam** `Missiva.Channels.Adapter` (`verify/2`,
+  `parse/1`, `resolve/1` via `:channel_adapters` config) with `Adapters.Generic` default. DLR →
+  `get_message_by_provider_id/1` (tenant-checked) → `record_event/2`. Inbound → `Webhooks.deliver/3`.
+- ~~**Outbound webhook signing (us → tenant)**~~ ✅ DONE. **OPEN-5 resolved**: `Missiva.Webhooks.Signature`
+  → header `missiva-signature: t=<unix>,v1=<hmac_sha256(t.body)>` keyed by `Webhook.secret`.
+  `Webhooks.deliver/3` signs + POSTs via `Req` (best-effort, `retry: false`, disabled webhook = no-op;
+  test stub via `:webhook_req_options` + `Req.Test`).
 - JSON responses wrapped `%{data: ...}`; errors via `FallbackController`.
+
+**⚠️ Deferred to Step 2 / OPEN-8** (provider-specific, can't be concrete without a real provider):
+  per-provider signature **verification** (FR-IN-4, `verify/2` currently `:ok` — token is the MVP
+  auth) and per-provider payload **parsing**/status-mapping (concrete adapters replace `Generic`).
+  Also deferred: retry/queue for forwarding; tenant-endpoint downtime (explicitly out of MVP, §6).
 
 ### 2. Async dispatch + channel adapters
 - Pick a job/queue mechanism (Oban likely) for non-blocking dispatch + retry with backoff
@@ -102,4 +117,4 @@ OPEN-7 per-tenant sender identity · OPEN-8 per-channel architecture · OPEN-9 s
 ## Quick commands
 - `make up` — Postgres · `mix ecto.migrate` · `mix test` · `mix precommit` (run before committing)
 - Migrations applied: tenants, citext, operators, admins, api_keys, provider_credentials,
-  channel_configs, messages, delivery_events, webhooks.
+  channel_configs, messages, delivery_events, webhooks, add_inbound_token_to_channel_configs.

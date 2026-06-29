@@ -58,11 +58,16 @@ defmodule Missiva.Factory do
 
   @spec channel_config_factory() :: ChannelConfig.t()
   def channel_config_factory do
+    token = "whin_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
     %ChannelConfig{
       channel: :sms,
       enabled: true,
       rate_limit: 60,
       settings: %{},
+      inbound_token: token,
+      inbound_token_hash: ChannelConfig.hash_token(token),
+      inbound_token_prefix: String.slice(token, 0, 13),
       tenant: build(:tenant)
     }
   end

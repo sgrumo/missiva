@@ -25,6 +25,13 @@ defmodule MissivaWeb.MessageController do
     end
   end
 
+  @spec show(Plug.Conn.t(), map()) :: Plug.Conn.t()
+  def show(conn, %{"id" => id}) do
+    with {:ok, message} <- Messaging.get_message(conn.assigns.current_tenant, id) do
+      render(conn, :status, message: message)
+    end
+  end
+
   defp idempotency_key(conn) do
     case get_req_header(conn, "idempotency-key") do
       [key | _] -> key

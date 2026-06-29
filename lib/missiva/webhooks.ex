@@ -5,9 +5,12 @@ defmodule Missiva.Webhooks do
 
   import Ecto.Query
 
+  require Logger
+
   alias Missiva.Accounts.Tenant
   alias Missiva.Errors
   alias Missiva.Repo
+  alias Missiva.Webhooks.Signature
   alias Missiva.Webhooks.Webhook
 
   @spec list_webhooks(Tenant.t()) :: [Webhook.t()]
@@ -65,4 +68,30 @@ defmodule Missiva.Webhooks do
     |> Repo.delete()
     |> Errors.handle_changeset_error()
   end
+
+  @spec deliver(Webhook.t(), map(), integer()) :: :ok
+  def deliver(%Webhook{enabled: true} = webhook, payload, timestamp) do
+    body = Jason.encode!(payload)
+
+    options =
+      [
+        body: body,
+        headers: [
+          {"content-type", "application/json"},
+          {Signature.header(), Signature.sign(webhook.secret, timestamp, body)}
+        ],
+        retry: false
+      ] ++ Application.get_env(:missiva, :webhook_req_options, [])
+
+    case Req.post(webhook.url, options) do
+      {:ok, %Req.Response{status: status}} when status in 200..299 ->
+        :ok
+
+      other ->
+        Logger.warning("webhook delivery to #{webhook.url} failed: #{inspect(other)}")
+        :ok
+    end
+  end
+
+  def deliver(%Webhook{}, _payload, _timestamp), do: :ok
 end

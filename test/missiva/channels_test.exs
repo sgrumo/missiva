@@ -65,6 +65,50 @@ defmodule Missiva.ChannelsTest do
     end
   end
 
+  describe "inbound tokens" do
+    test "create_channel_config/2 generates an inbound token shown once" do
+      {:ok, config} = Channels.create_channel_config(insert(:tenant), %{channel: :sms})
+
+      assert "whin_" <> _ = config.inbound_token
+      assert config.inbound_token_hash == ChannelConfig.hash_token(config.inbound_token)
+      assert config.inbound_token_prefix == String.slice(config.inbound_token, 0, 13)
+    end
+
+    test "fetch_channel_config_by_inbound_token/1 resolves an enabled config of an active tenant" do
+      {:ok, config} = Channels.create_channel_config(insert(:tenant), %{channel: :sms})
+
+      assert {:ok, found} = Channels.fetch_channel_config_by_inbound_token(config.inbound_token)
+      assert found.id == config.id
+      assert found.tenant.id == config.tenant_id
+    end
+
+    test "fetch_channel_config_by_inbound_token/1 rejects unknown, disabled, or suspended" do
+      assert {:error, :not_found} = Channels.fetch_channel_config_by_inbound_token("whin_nope")
+
+      {:ok, disabled} = Channels.create_channel_config(insert(:tenant), %{channel: :sms})
+      {:ok, _} = Channels.update_channel_config(disabled, %{enabled: false})
+
+      assert {:error, :not_found} =
+               Channels.fetch_channel_config_by_inbound_token(disabled.inbound_token)
+
+      suspended = insert(:tenant, status: :suspended)
+      config = insert(:channel_config, tenant: suspended)
+
+      assert {:error, :not_found} =
+               Channels.fetch_channel_config_by_inbound_token(config.inbound_token)
+    end
+
+    test "rotate_inbound_token/1 issues a new token and invalidates the old" do
+      {:ok, config} = Channels.create_channel_config(insert(:tenant), %{channel: :sms})
+      old = config.inbound_token
+
+      assert {:ok, rotated} = Channels.rotate_inbound_token(config)
+      assert rotated.inbound_token != old
+      assert {:error, :not_found} = Channels.fetch_channel_config_by_inbound_token(old)
+      assert {:ok, _} = Channels.fetch_channel_config_by_inbound_token(rotated.inbound_token)
+    end
+  end
+
   describe "provider credentials" do
     test "create_provider_credential/1 stores credentials encrypted and reads them back" do
       assert {:ok, %ProviderCredential{} = cred} =

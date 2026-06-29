@@ -26,9 +26,19 @@ defmodule Missiva.Messaging do
 
   @spec get_message(Tenant.t(), binary()) :: {:ok, Message.t()} | {:error, :not_found}
   def get_message(%Tenant{id: tenant_id}, id) do
-    case Repo.get_by(Message, id: id, tenant_id: tenant_id) do
-      nil -> {:error, :not_found}
-      message -> {:ok, message}
+    with {:ok, id} <- Ecto.UUID.cast(id) do
+      events = from(e in DeliveryEvent, order_by: [asc: e.occurred_at, asc: e.inserted_at])
+
+      Message
+      |> where([m], m.id == ^id and m.tenant_id == ^tenant_id)
+      |> preload(delivery_events: ^events)
+      |> Repo.one()
+      |> case do
+        nil -> {:error, :not_found}
+        message -> {:ok, message}
+      end
+    else
+      :error -> {:error, :not_found}
     end
   end
 

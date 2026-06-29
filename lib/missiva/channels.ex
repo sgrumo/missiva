@@ -69,6 +69,33 @@ defmodule Missiva.Channels do
     |> Errors.handle_changeset_error()
   end
 
+  @spec fetch_channel_config_by_inbound_token(String.t()) ::
+          {:ok, ChannelConfig.t()} | {:error, :not_found}
+  def fetch_channel_config_by_inbound_token(token) when is_binary(token) do
+    hash = ChannelConfig.hash_token(token)
+
+    ChannelConfig
+    |> where([c], c.inbound_token_hash == ^hash and c.enabled == true)
+    |> join(:inner, [c], t in assoc(c, :tenant), on: t.status == :active)
+    |> preload([c, t], tenant: t)
+    |> Repo.one()
+    |> case do
+      nil -> {:error, :not_found}
+      channel_config -> {:ok, channel_config}
+    end
+  end
+
+  def fetch_channel_config_by_inbound_token(_token), do: {:error, :not_found}
+
+  @spec rotate_inbound_token(ChannelConfig.t()) ::
+          {:ok, ChannelConfig.t()} | Errors.t(map())
+  def rotate_inbound_token(%ChannelConfig{} = channel_config) do
+    channel_config
+    |> ChannelConfig.rotate_inbound_token_changeset()
+    |> Repo.update()
+    |> Errors.handle_changeset_error()
+  end
+
   @spec list_provider_credentials() :: [ProviderCredential.t()]
   def list_provider_credentials do
     ProviderCredential

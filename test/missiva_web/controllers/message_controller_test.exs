@@ -1,6 +1,7 @@
 defmodule MissivaWeb.MessageControllerTest do
   use MissivaWeb.ConnCase, async: true
 
+  alias Missiva.Messaging
   alias Missiva.Messaging.Message
   alias Missiva.Repo
 
@@ -56,6 +57,63 @@ defmodule MissivaWeb.MessageControllerTest do
 
       assert first["data"]["id"] == second["data"]["id"]
       assert Repo.aggregate(Message, :count) == 1
+    end
+  end
+
+  describe "GET /api/messages/:id" do
+    setup %{conn: conn} do
+      api_key = insert(:api_key)
+
+      conn =
+        conn
+        |> put_req_header("accept", "application/json")
+        |> authenticate(api_key)
+
+      {:ok, conn: conn, api_key: api_key}
+    end
+
+    test "returns the current status and the ordered event history", %{
+      conn: conn,
+      api_key: api_key
+    } do
+      {:ok, message} =
+        Messaging.create_message(api_key.tenant, api_key, %{
+          channel: :sms,
+          recipient: "+391234567812"
+        })
+
+      {:ok, message} =
+        Messaging.record_event(message, %{status: :sent, provider_message_id: "prov-1"})
+
+      conn = get(conn, ~p"/api/messages/#{message.id}")
+
+      assert %{"data" => data} = json_response(conn, 200)
+      assert data["id"] == message.id
+      assert data["status"] == "sent"
+      assert data["provider_message_id"] == "prov-1"
+      assert Enum.map(data["events"], & &1["status"]) == ["queued", "sent"]
+
+      assert Enum.all?(
+               data["events"],
+               &(&1["occurred_at"] && not Map.has_key?(&1, "provider_raw_status"))
+             )
+    end
+
+    test "returns 404 for another tenant's message", %{conn: conn} do
+      other = insert(:api_key)
+
+      {:ok, message} =
+        Messaging.create_message(other.tenant, other, %{channel: :sms, recipient: "+391234567812"})
+
+      conn = get(conn, ~p"/api/messages/#{message.id}")
+
+      assert json_response(conn, 404)
+    end
+
+    test "returns 404 for an unknown id", %{conn: conn} do
+      conn = get(conn, ~p"/api/messages/#{Ecto.UUID.generate()}")
+
+      assert json_response(conn, 404)
     end
   end
 
