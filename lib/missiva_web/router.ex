@@ -29,6 +29,8 @@ defmodule MissivaWeb.Router do
   # Authenticated API
   scope "/api", MissivaWeb do
     pipe_through [:api, :authenticated]
+
+    post "/messages", MessageController, :create
   end
 
   # Admin (browser + LiveView)

@@ -54,8 +54,15 @@ The API surface from DESIDERATA §3.1. Wire the deferred decisions here.
   (`Missiva.Auth.Token`/`TokenMock`, `token_verifier` config, `joken`/`jose` deps).
   `ConnCase.authenticate/2` now takes an api_key (factory exposes virtual `token`).
   Tests: `test/missiva_web/plugs/auth_test.exs`.
-- **POST send** → `Messaging.create_message/3`. Resolve **OPEN-1** (idempotency response
-  contract: original id + 200 vs 409; key TTL/scope).
+- ~~**POST send**~~ ✅ DONE. `POST /api/messages` → `MessageController.create` →
+  `Messaging.create_message/3`. **202 Accepted**; flat request body (`channel`, `recipient`);
+  `Idempotency-Key` **header**; **transparent replay** (returns the original message, no 409 —
+  so `create_message/3` was left unchanged). Response wrapped `%{data: ...}` via `MessageJSON`,
+  masked recipient only, raw recipient never returned. Errors via `FallbackController` (422 on
+  missing recipient / unknown channel, 401 unauthenticated).
+  Tests: `test/missiva_web/controllers/message_controller_test.exs`.
+  **OPEN-1 remainder still deferred**: key **scope** kept per-tenant, **TTL** kept "forever".
+  Content body field accepted but not persisted/dispatched (blind relay; dispatch is Step 2).
 - **GET status** → `Messaging.get_message/2` + delivery-event history.
 - **Inbound + DLR webhooks (provider → us)**: verify provider signatures (FR-IN-4); resolve
   **OPEN-3** (which tenant/channel a shared provider callback maps to — likely per-config
