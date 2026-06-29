@@ -57,7 +57,6 @@ defmodule Missiva.MixProject do
       {:bandit, "~> 1.5"},
 
       # Auth
-      {:joken, "~> 2.6"},
       {:argon2_elixir, "~> 4.0"},
 
       # Encryption at rest

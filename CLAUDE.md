@@ -65,7 +65,7 @@ Flat `one_for_one`: Telemetry -> Repo -> [TelemetryUI] -> DNSCluster -> PubSub -
 - No vague module names: Manager, Helper, Utils, Fetcher, Builder, Serializer
 - JSON API responses wrapped: `%{data: ...}`
 - Test factories via ExMachina (`test/support/factory.ex`), auto-imported in ConnCase/DataCase
-- `authenticate(conn)` helper available in ConnCase for authenticated API tests
+- `authenticate(conn, api_key)` helper available in ConnCase for authenticated API tests (uses the API key's plaintext `token`, exposed on the factory's virtual field)
 
 ## Testing Principles
 

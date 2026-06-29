@@ -48,6 +48,7 @@ defmodule Missiva.Factory do
 
     %ApiKey{
       name: sequence(:api_key_name, &"Key #{&1}"),
+      token: token,
       key_hash: ApiKey.hash_token(token),
       key_prefix: String.slice(token, 0, 12),
       status: :active,

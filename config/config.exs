@@ -14,8 +14,6 @@ config :missiva, MissivaWeb.Endpoint,
   pubsub_server: Missiva.PubSub,
   live_view: [signing_salt: "8hHPku3H"]
 
-config :missiva, token_verifier: Missiva.Auth.Token
-
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]

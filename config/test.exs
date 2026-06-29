@@ -20,8 +20,6 @@ config :missiva, MissivaWeb.Endpoint,
   secret_key_base: "EVEX4cfEOFNvRIZ20m+9b+NWkfb6vzDcAUukWY1TS6LEwuWcTLCDfu4wqcn1hZLs",
   server: false
 
-config :missiva, token_verifier: Missiva.Auth.TokenMock
-
 config :logger, level: :warning
 
 config :phoenix, :plug_init_mode, :runtime

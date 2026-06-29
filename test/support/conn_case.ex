@@ -20,18 +20,10 @@ defmodule MissivaWeb.ConnCase do
   end
 
   @doc """
-  Adds a valid Bearer token to the connection for authenticated API tests.
+  Adds the API key's bearer token to the connection for authenticated API tests.
   """
-  @spec authenticate(Plug.Conn.t()) :: Plug.Conn.t()
-  def authenticate(conn) do
-    Plug.Conn.put_req_header(conn, "authorization", "Bearer valid_token")
-  end
-
-  @doc """
-  Adds a superadmin Bearer token to the connection.
-  """
-  @spec authenticate_superadmin(Plug.Conn.t()) :: Plug.Conn.t()
-  def authenticate_superadmin(conn) do
-    Plug.Conn.put_req_header(conn, "authorization", "Bearer valid_superadmin_token")
+  @spec authenticate(Plug.Conn.t(), Missiva.Accounts.ApiKey.t()) :: Plug.Conn.t()
+  def authenticate(conn, %Missiva.Accounts.ApiKey{token: token}) when is_binary(token) do
+    Plug.Conn.put_req_header(conn, "authorization", "Bearer " <> token)
   end
 end
