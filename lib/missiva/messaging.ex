@@ -11,8 +11,10 @@ defmodule Missiva.Messaging do
   alias Missiva.Accounts.Tenant
   alias Missiva.Errors
   alias Missiva.Messaging.DeliveryEvent
+  alias Missiva.Messaging.DispatchWorker
   alias Missiva.Messaging.Message
   alias Missiva.Repo
+  alias Missiva.Vault
 
   @default_list_limit 50
 
@@ -45,6 +47,14 @@ defmodule Missiva.Messaging do
   @spec get_message_by_provider_id(String.t()) :: {:ok, Message.t()} | {:error, :not_found}
   def get_message_by_provider_id(provider_message_id) do
     case Repo.get_by(Message, provider_message_id: provider_message_id) do
+      nil -> {:error, :not_found}
+      message -> {:ok, message}
+    end
+  end
+
+  @spec fetch_message(binary()) :: {:ok, Message.t()} | {:error, :not_found}
+  def fetch_message(id) do
+    case Repo.get(Message, id) do
       nil -> {:error, :not_found}
       message -> {:ok, message}
     end
@@ -104,6 +114,9 @@ defmodule Missiva.Messaging do
         occurred_at: now()
       })
     end)
+    |> Oban.insert(:dispatch, fn %{message: message} ->
+      DispatchWorker.new(dispatch_args(message, attrs))
+    end)
     |> Repo.transaction()
     |> case do
       {:ok, %{message: message}} ->
@@ -124,6 +137,20 @@ defmodule Missiva.Messaging do
     else
       _ -> Errors.handle_changeset_error({:error, changeset})
     end
+  end
+
+  defp dispatch_args(message, attrs) do
+    payload =
+      %{"recipient" => attrs[:recipient], "content" => attrs[:content]}
+      |> Jason.encode!()
+      |> Vault.encrypt!()
+      |> Base.encode64()
+
+    %{
+      "message_id" => message.id,
+      "channel" => Atom.to_string(message.channel),
+      "payload" => payload
+    }
   end
 
   defp now, do: DateTime.truncate(DateTime.utc_now(), :second)

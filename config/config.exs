@@ -4,6 +4,13 @@ config :missiva,
   ecto_repos: [Missiva.Repo],
   generators: [timestamp_type: :utc_datetime, binary_id: true]
 
+config :missiva, Oban,
+  repo: Missiva.Repo,
+  queues: [dispatch: 10],
+  plugins: [Oban.Plugins.Pruner]
+
+config :missiva, :channel_senders, %{}
+
 config :missiva, MissivaWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,

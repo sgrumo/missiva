@@ -12,12 +12,17 @@ defmodule Missiva.ChannelsTest do
 
     test "create_channel_config/2 creates a config for the tenant", %{tenant: tenant} do
       assert {:ok, %ChannelConfig{} = config} =
-               Channels.create_channel_config(tenant, %{channel: :whatsapp, rate_limit: 30})
+               Channels.create_channel_config(tenant, %{
+                 channel: :whatsapp,
+                 rate_limit_per_minute: 30,
+                 rate_limit_burst: 10
+               })
 
       assert config.tenant_id == tenant.id
       assert config.channel == :whatsapp
       assert config.enabled
-      assert config.rate_limit == 30
+      assert config.rate_limit_per_minute == 30
+      assert config.rate_limit_burst == 10
     end
 
     test "create_channel_config/2 rejects a duplicate channel for the same tenant", %{
@@ -33,9 +38,33 @@ defmodule Missiva.ChannelsTest do
 
     test "create_channel_config/2 rejects a non-positive rate limit", %{tenant: tenant} do
       assert {:error, :unprocessable_entity, errors} =
-               Channels.create_channel_config(tenant, %{channel: :sms, rate_limit: 0})
+               Channels.create_channel_config(tenant, %{channel: :sms, rate_limit_per_minute: 0})
 
-      assert errors[:rate_limit]
+      assert errors[:rate_limit_per_minute]
+    end
+
+    test "dispatch_limit/2 reports the configured limit, defaulting burst to the rate", %{
+      tenant: tenant
+    } do
+      {:ok, _} =
+        Channels.create_channel_config(tenant, %{channel: :sms, rate_limit_per_minute: 30})
+
+      {:ok, _} =
+        Channels.create_channel_config(tenant, %{
+          channel: :whatsapp,
+          rate_limit_per_minute: 100,
+          rate_limit_burst: 10
+        })
+
+      assert Channels.dispatch_limit(tenant.id, :sms) == {:limited, 30, 30}
+      assert Channels.dispatch_limit(tenant.id, :whatsapp) == {:limited, 100, 10}
+    end
+
+    test "dispatch_limit/2 is unlimited without a config or without a rate", %{tenant: tenant} do
+      {:ok, _} = Channels.create_channel_config(tenant, %{channel: :sms})
+
+      assert Channels.dispatch_limit(tenant.id, :sms) == :unlimited
+      assert Channels.dispatch_limit(tenant.id, :telegram) == :unlimited
     end
 
     test "list/get/fetch are scoped to the tenant", %{tenant: tenant} do

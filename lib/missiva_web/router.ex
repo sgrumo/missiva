@@ -47,8 +47,16 @@ defmodule MissivaWeb.Router do
 
   # Metrics dashboard (telemetry_ui)
   if Application.compile_env(:missiva, :dev_routes) do
-    scope "/dev" do
+    scope "/dev", MissivaWeb do
       pipe_through :browser
+
+      live "/playground", DevPlaygroundLive
+    end
+
+    scope "/dev", MissivaWeb do
+      pipe_through :api
+
+      post "/sink/:token", DevSinkController, :receive
     end
   end
 end

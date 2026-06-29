@@ -53,6 +53,12 @@ defmodule Missiva.MixProject do
       {:ecto_sql, "~> 3.13"},
       {:postgrex, ">= 0.0.0"},
 
+      # Background jobs
+      {:oban, "~> 2.18"},
+
+      # Rate limiting
+      {:hammer, "~> 7.0"},
+
       # HTTP server
       {:bandit, "~> 1.5"},
 

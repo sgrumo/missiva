@@ -88,17 +88,53 @@ The API surface from DESIDERATA §3.1. Wire the deferred decisions here.
   Also deferred: retry/queue for forwarding; tenant-endpoint downtime (explicitly out of MVP, §6).
 
 ### 2. Async dispatch + channel adapters
-- Pick a job/queue mechanism (Oban likely) for non-blocking dispatch + retry with backoff
-  (FR-RL-3). Note: dispatch needs the **raw recipient transiently** — it must travel in the
-  job args, not be persisted on `Message`.
-- Define the **`Adapter` behaviour** (canonical message → provider call); core dispatch stays
-  channel-agnostic (FR-CH-3).
-- **Rate limiting / backpressure** — resolve **OPEN-2** (algorithm + the `ChannelConfig.rate_limit`
-  shape, currently a placeholder int).
-- **Fallback chain** (FR-SEND-6) per DESIDERATA §5.2 (same-id-if-permitted vs new message;
-  per-channel recipient; superadmin-capped retries).
-- Per-channel deep design (**OPEN-8**), starting with **WhatsApp** (service window, templates
-  **OPEN-4**, credential/token lifecycle **OPEN-6**).
+
+#### 2.1 Dispatch spine ✅ COMPLETE
+- ~~**Job/queue mechanism**~~ ✅ **Oban** (free, Postgres-backed). Child in the supervision
+  tree; `queues: [dispatch: 10]` + `Oban.Plugins.Pruner`; `testing: :manual` in test. Migration
+  `add_oban_jobs` (`Oban.Migration.up/down`).
+- ~~**Outbound adapter seam**~~ ✅ `Missiva.Channels.Sender` behaviour (`send/1`) + `resolve/1`
+  (config `:channel_senders`, default `Senders.Loopback`), separate from the inbound
+  `Channels.Adapter`. Canonical `Missiva.Channels.Sender.Outbound` struct (message_id, channel,
+  recipient, content, credentials) — built transiently, never persisted.
+- ~~**Worker**~~ ✅ `Missiva.Messaging.DispatchWorker` (`max_attempts: 5`): reloads the message
+  (terminal → no-op), `fetch_active_provider/1` (none → `:failed` + `{:cancel,…}`), calls the
+  sender, maps `{:ok, pmid}` → `record_event(:sent)`, `{:error, :transient, _}` → retry/backoff
+  (last attempt → `:failed`), `{:error, :permanent, _}` → `record_event(:failed)` + cancel.
+  Emits `[:missiva, :dispatch, :sent|:failed]` telemetry.
+- ~~**Enqueue**~~ ✅ inside the `create_message/3` `Multi` via `Oban.insert` (exactly-once, tied
+  to the message insert; replay/race paths never enqueue). **Blind-relay preserved**: raw
+  recipient + content are JSON-encoded, **Cloak-encrypted** (`Vault.encrypt!`), base64'd into the
+  job's `payload` arg — `oban_jobs` rows never hold plaintext recipient/content; the `Message`
+  schema is untouched. `MessageController.create` threads `content` through (still never cast).
+- ~~**Loopback sender**~~ ✅ default `Senders.Loopback`: mints `loop_…` ids; `content["simulate"]`
+  = `"transient"|"permanent"` drives the failure branches. Playground now does **real async
+  dispatch** (provisions loopback provider creds; "refresh status" shows `:sent` + provider id).
+
+#### 2.2 Rate limiting / backpressure ✅ COMPLETE
+- ~~**OPEN-2 algorithm**~~ ✅ **Hammer token bucket** over ETS (`Missiva.Messaging.RateLimiter`,
+  in the supervision tree before Oban). Per-(tenant, channel) key. Per-minute semantics with
+  integer-only Hammer inputs via a 60×-token-unit scaling (refill `per_minute` units/s,
+  capacity `burst*60`, cost `60`).
+- ~~**`rate_limit` shape**~~ ✅ reshaped: `rate_limit` → **`rate_limit_per_minute`** + new
+  **`rate_limit_burst`** (nil burst → defaults to the per-minute rate; nil rate → unlimited).
+  Migration `reshape_channel_config_rate_limit`. `Channels.dispatch_limit/2` returns
+  `{:limited, per_minute, burst} | :unlimited`.
+- ~~**Backpressure**~~ ✅ `DispatchWorker` gates on `RateLimiter.take/3` before the provider call;
+  over-limit → `{:snooze, secs}` (Oban reschedules without burning a retry) + `[:missiva,
+  :dispatch, :throttled]` telemetry. Never drops. Playground has a rate-limit control.
+- **Deferred (reuse the same `RateLimiter`)**: per-provider ceiling → 2.4 (needs a field on
+  `ProviderCredential` + real provider limits); superadmin rate-limit cap → Step 3 (needs the
+  superadmin surface); per-tenant daily quota → later.
+
+#### 2.3 Fallback chain (FR-SEND-6)
+- Per DESIDERATA §5.2 (same-id-if-permitted vs new message; per-channel recipient;
+  superadmin-capped retries).
+
+#### 2.4 Per-channel deep design (OPEN-8)
+- Starting with **WhatsApp** (service window, templates **OPEN-4**, credential/token lifecycle
+  **OPEN-6**); fills the inbound `Adapter.verify/2`/`parse/1` seams per provider. Then SMS / Email
+  / Telegram mirror the pattern.
 
 ### 3. Dashboard (LiveView) + superadmin
 - Operator auth (session, `Accounts.authenticate_operator/2`), self-signup
@@ -117,4 +153,5 @@ OPEN-7 per-tenant sender identity · OPEN-8 per-channel architecture · OPEN-9 s
 ## Quick commands
 - `make up` — Postgres · `mix ecto.migrate` · `mix test` · `mix precommit` (run before committing)
 - Migrations applied: tenants, citext, operators, admins, api_keys, provider_credentials,
-  channel_configs, messages, delivery_events, webhooks, add_inbound_token_to_channel_configs.
+  channel_configs, messages, delivery_events, webhooks, add_inbound_token_to_channel_configs,
+  add_oban_jobs, reshape_channel_config_rate_limit.

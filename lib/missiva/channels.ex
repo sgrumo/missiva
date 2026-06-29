@@ -42,6 +42,18 @@ defmodule Missiva.Channels do
     end
   end
 
+  @spec dispatch_limit(binary(), atom()) ::
+          {:limited, pos_integer(), pos_integer()} | :unlimited
+  def dispatch_limit(tenant_id, channel) do
+    case Repo.get_by(ChannelConfig, tenant_id: tenant_id, channel: channel) do
+      %ChannelConfig{rate_limit_per_minute: per_minute} = config when is_integer(per_minute) ->
+        {:limited, per_minute, config.rate_limit_burst || per_minute}
+
+      _ ->
+        :unlimited
+    end
+  end
+
   @spec create_channel_config(Tenant.t(), map()) ::
           {:ok, ChannelConfig.t()} | Errors.t(map())
   def create_channel_config(%Tenant{} = tenant, attrs) do

@@ -21,7 +21,8 @@ defmodule Missiva.Channels.ChannelConfig do
   schema "channel_configs" do
     field :channel, Ecto.Enum, values: Missiva.Channels.Type.values()
     field :enabled, :boolean, default: true
-    field :rate_limit, :integer
+    field :rate_limit_per_minute, :integer
+    field :rate_limit_burst, :integer
     field :settings, :map, default: %{}
     field :inbound_token, :string, virtual: true, redact: true
     field :inbound_token_hash, :string, redact: true
@@ -35,9 +36,10 @@ defmodule Missiva.Channels.ChannelConfig do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(channel_config, attrs) do
     channel_config
-    |> cast(attrs, [:channel, :enabled, :rate_limit, :settings])
+    |> cast(attrs, [:channel, :enabled, :rate_limit_per_minute, :rate_limit_burst, :settings])
     |> validate_required([:channel])
-    |> validate_number(:rate_limit, greater_than: 0)
+    |> validate_number(:rate_limit_per_minute, greater_than: 0)
+    |> validate_number(:rate_limit_burst, greater_than: 0)
     |> maybe_put_token()
     |> unique_constraint(:channel, name: :channel_configs_tenant_id_channel_index)
   end

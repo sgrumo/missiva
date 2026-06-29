@@ -1,7 +1,9 @@
 defmodule MissivaWeb.MessageControllerTest do
   use MissivaWeb.ConnCase, async: true
+  use Oban.Testing, repo: Missiva.Repo
 
   alias Missiva.Messaging
+  alias Missiva.Messaging.DispatchWorker
   alias Missiva.Messaging.Message
   alias Missiva.Repo
 
@@ -26,6 +28,8 @@ defmodule MissivaWeb.MessageControllerTest do
       assert data["status"] == "queued"
       assert data["masked_recipient"] == "+39••••••••12"
       refute Map.has_key?(data, "recipient")
+
+      assert_enqueued(worker: DispatchWorker, args: %{"message_id" => data["id"]})
     end
 
     test "rejects a message without a recipient", %{conn: conn} do

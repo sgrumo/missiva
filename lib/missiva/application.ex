@@ -15,6 +15,8 @@ defmodule Missiva.Application do
         {Phoenix.PubSub, name: Missiva.PubSub},
         {Registry, keys: :unique, name: Missiva.Registry},
         {DynamicSupervisor, name: Missiva.DynamicSupervisor, strategy: :one_for_one},
+        {Missiva.Messaging.RateLimiter, clean_period: :timer.minutes(10)},
+        {Oban, Application.fetch_env!(:missiva, Oban)},
         MissivaWeb.Endpoint
       ]
       |> Enum.reject(&is_nil/1)

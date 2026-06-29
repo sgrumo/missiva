@@ -11,9 +11,12 @@ for the full list.
   duplicate-response contract at the API layer (original id + 200 vs 409). Revisit when wiring
   the send endpoint.
 
-## Rate limiting (OPEN-2)
+## Rate limiting (OPEN-2) — ✅ RESOLVED (Step 2.2)
 
-- `ChannelConfig.rate_limit` is currently a **placeholder**: a single nullable integer with a
-  `> 0` validation. The real shape is undecided — window vs. token bucket, per-second vs.
-  per-minute, burst vs. sustained, per-tenant quota vs. per-provider ceiling. Revisit when we
-  design rate limiting/backpressure and update the schema accordingly.
+- **Token bucket** (Hammer/ETS), **per-(tenant, channel)**, **per-minute** rate with a separate
+  **burst**. Schema reshaped: `rate_limit` → `rate_limit_per_minute` + `rate_limit_burst` (nil
+  rate = unlimited, nil burst = rate). Backpressure via Oban `{:snooze}` (no drop). See
+  `docs/TECHNICAL.md` §5b.4.
+- **Still deferred**: per-**provider** ceiling (Step 2.4, with real provider limits + a
+  `ProviderCredential` field), superadmin rate-limit **cap** (Step 3, with the superadmin UI),
+  per-tenant **daily quota** (later). All reuse `Missiva.Messaging.RateLimiter`.

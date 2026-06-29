@@ -10,6 +10,7 @@ defmodule MissivaWeb.MessageController do
     attrs = %{
       channel: params["channel"],
       recipient: params["recipient"],
+      content: params["content"],
       idempotency_key: idempotency_key(conn)
     }
 

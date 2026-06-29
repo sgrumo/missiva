@@ -63,7 +63,8 @@ defmodule Missiva.Factory do
     %ChannelConfig{
       channel: :sms,
       enabled: true,
-      rate_limit: 60,
+      rate_limit_per_minute: 60,
+      rate_limit_burst: 60,
       settings: %{},
       inbound_token: token,
       inbound_token_hash: ChannelConfig.hash_token(token),

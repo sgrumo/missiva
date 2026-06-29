@@ -1,10 +1,13 @@
 defmodule Missiva.MessagingTest do
   use Missiva.DataCase, async: true
+  use Oban.Testing, repo: Missiva.Repo
 
   alias Missiva.Messaging
   alias Missiva.Messaging.DeliveryEvent
+  alias Missiva.Messaging.DispatchWorker
   alias Missiva.Messaging.Message
   alias Missiva.Repo
+  alias Missiva.Vault
 
   setup do
     tenant = insert(:tenant)
@@ -67,6 +70,40 @@ defmodule Missiva.MessagingTest do
       assert {:ok, two} = Messaging.create_message(other_tenant, other_key, attrs)
 
       refute one.id == two.id
+    end
+
+    test "enqueues one dispatch job carrying the message id, with the recipient encrypted", %{
+      tenant: tenant,
+      api_key: api_key
+    } do
+      {:ok, message} =
+        Messaging.create_message(tenant, api_key, %{
+          channel: :sms,
+          recipient: "+391234567812",
+          content: %{"text" => "hi"}
+        })
+
+      assert_enqueued(worker: DispatchWorker, args: %{"message_id" => message.id})
+
+      [job] = all_enqueued(worker: DispatchWorker)
+      refute job.args["recipient"]
+      refute job.args["payload"] =~ "391234567812"
+
+      payload = job.args["payload"] |> Base.decode64!() |> Vault.decrypt!() |> Jason.decode!()
+      assert payload["recipient"] == "+391234567812"
+      assert payload["content"] == %{"text" => "hi"}
+    end
+
+    test "a replayed idempotency key does not enqueue a second job", %{
+      tenant: tenant,
+      api_key: api_key
+    } do
+      attrs = %{channel: :sms, recipient: "+391234567812", idempotency_key: "once"}
+
+      assert {:ok, _} = Messaging.create_message(tenant, api_key, attrs)
+      assert {:ok, _} = Messaging.create_message(tenant, api_key, attrs)
+
+      assert length(all_enqueued(worker: DispatchWorker)) == 1
     end
   end
 
