@@ -13,6 +13,7 @@ defmodule Missiva.Messaging.DeliveryEvent do
   @foreign_key_type :binary_id
   schema "delivery_events" do
     field :status, Ecto.Enum, values: Missiva.Messaging.Status.values()
+    field :channel, Ecto.Enum, values: Missiva.Channels.Type.values()
     field :provider_raw_status, :string
     field :occurred_at, :utc_datetime
 
@@ -24,7 +25,7 @@ defmodule Missiva.Messaging.DeliveryEvent do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(delivery_event, attrs) do
     delivery_event
-    |> cast(attrs, [:status, :provider_raw_status, :occurred_at])
+    |> cast(attrs, [:status, :channel, :provider_raw_status, :occurred_at])
     |> validate_required([:status, :occurred_at])
   end
 end

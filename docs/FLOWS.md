@@ -1,8 +1,8 @@
 # Missiva — Flow Diagrams
 
 > Living flow reference. Each flow is a Mermaid diagram grounded in the actual code paths.
-> **§1–6 are built** (including §2d async dispatch + rate limiting, Steps 2.1–2.2). **§7.2–7.3
-> are planned** (Step 2.3+/3) and marked as such — add new flows here as they are developed.
+> **§1–6 are built** (including §2d async dispatch + rate limiting + fallback chain, Steps 2.1–2.3).
+> **§7.3 is planned** (Step 2.4) and marked as such — add new flows here as they are developed.
 > Companion: `docs/TECHNICAL.md` (what's built), `docs/PLAN.md` (next steps).
 
 ---
@@ -97,7 +97,7 @@ sequenceDiagram
   participant M as Messaging.create_message
   participant DB as Repo
 
-  C->>Ctrl: POST /api/messages {channel, recipient} + optional Idempotency-Key
+  C->>Ctrl: POST /api/messages {channel, recipient, content?, fallback?[]} + optional Idempotency-Key
   Ctrl->>Ctrl: build atom-keyed attrs (tenant + api_key from assigns)
   Ctrl->>M: create_message(tenant, api_key, attrs)
   M->>DB: fetch_by_idempotency(tenant, key)
@@ -118,7 +118,7 @@ sequenceDiagram
     end
   end
   Note over Ctrl,M: missing recipient / unknown channel -> 422 via FallbackController
-  Note over M: same Multi also Oban.insert(DispatchWorker, encrypted payload) — see §2d
+  Note over M: validate chain (cap → 422); same Multi also Oban.insert(DispatchWorker, encrypted %{chain,cursor}) — see §2d
 ```
 
 ---
@@ -147,22 +147,27 @@ sequenceDiagram
     alt over rate limit (RateLimiter.take denies)
       Wk-->>Q: {:snooze, secs} — backpressure, retry later (emit :throttled)
     else under limit / unlimited
+    Wk->>Wk: decrypt payload -> chain + step[cursor]
     Wk->>Ch: fetch_active_provider(channel)
-    alt no active provider
-      Wk->>M: record_event(:failed)
-      Wk-->>Q: {:cancel, :no_active_provider}
-    else provider found
-      Wk->>Wk: decrypt payload (Vault) -> recipient + content
+    alt provider found
       Wk->>S: send(%Outbound{recipient, content, credentials})
       S->>Prov: provider call
       alt {:ok, provider_message_id}
         S-->>Wk: provider_message_id
         Wk->>M: record_event(:sent, provider_message_id)
-      else {:error, :transient, r}
-        S-->>Wk: transient
-        Wk-->>Q: {:error, r} (retry w/ backoff; last attempt -> record_event(:failed))
-      else {:error, :permanent, r}
-        S-->>Wk: permanent
+      else {:error, :transient, r} (retries remain)
+        Wk-->>Q: {:error, r} (retry w/ backoff)
+      end
+    end
+    opt channel exhausted (permanent / not_permitted / no provider / transient last attempt)
+      alt next step exists AND cursor+1 < cap
+        alt next step new_message?
+          Wk->>M: fork_to_fallback (old :failed, insert linked new message, enqueue cursor+1)
+        else same id
+          Wk->>M: advance_to_fallback (record :failed[old chan], move to next, enqueue cursor+1)
+        end
+        Wk-->>Q: :ok
+      else chain/cap exhausted
         Wk->>M: record_event(:failed)
         Wk-->>Q: {:cancel, r}
       end
@@ -307,7 +312,12 @@ stateDiagram-v2
   delivered --> failed: record_event
   read --> [*]
   failed --> [*]
+  queued --> queued: fallback (advance_to_fallback — :failed event for old channel, re-queue on next)
 ```
+
+> A fallback (§2d / §5b.5) records a `:failed` `DeliveryEvent` for the channel that was exhausted
+> while moving the **message** back to `:queued` on the next channel (same id), or forking a new
+> linked message. The message reaches terminal `:failed` only when the chain / depth cap is spent.
 
 ---
 
@@ -341,7 +351,7 @@ sequenceDiagram
 
 ---
 
-## 7. Planned flows (Step 2.3+/3 — NOT yet built)
+## 7. Planned flows (Step 2.4/3 — NOT yet built)
 
 > Shapes per `docs/PLAN.md` / `docs/DESIDERATA.md`; details (queue lib, rate-limit algorithm,
 > per-provider adapters) are still open (OPEN-8). Diagrams are intent, not implementation.
@@ -351,21 +361,13 @@ Implemented with Oban + the `Sender` seam (loopback default). Raw recipient/cont
 **Cloak-encrypted** in the job payload, not as plaintext args. Rate-limit / backpressure (OPEN-2)
 is the Hammer token-bucket gate + `{:snooze}` shown in §2d.
 
-### 7.2 Fallback chain (planned, FR-SEND-6)
-
-```mermaid
-flowchart TD
-  Send["Dispatch on channel N"] --> Ok{"sent / permitted?"}
-  Ok -->|yes| Done["record_event :sent"]
-  Ok -->|"hard failure OR not permitted<br/>(e.g. outside WhatsApp window)"| More{"more channels in chain<br/>AND under superadmin cap?"}
-  More -->|no| Fail["record_event :failed"]
-  More -->|yes| Next["next channel + per-channel recipient"]
-  Next --> Reuse{"channel permits same message id?"}
-  Reuse -->|yes| SameId["reuse message id"]
-  Reuse -->|no| NewMsg["new message (tenant supplies alternate content)"]
-  SameId --> Send
-  NewMsg --> Send
-```
+### 7.2 Fallback chain — ✅ BUILT (Step 2.3), see §2d
+Ordered chain in the encrypted payload; a hard failure / not-permitted / exhausted-retries falls
+over to the next step. `new_message: false` reuses the same id (`advance_to_fallback`),
+`new_message: true` forks a linked message (`fork_to_fallback`). Depth is capped by
+`:fallback_max_depth` (the superadmin-set cap; UI in Step 3). The "channel permits same id" choice
+is currently the per-step `new_message` flag; a per-provider capability that *forces* it arrives
+with concrete adapters (2.4 / OPEN-8).
 
 ### 7.3 Provider signature verification (planned, fills the `verify/2` seam — FR-IN-4)
 

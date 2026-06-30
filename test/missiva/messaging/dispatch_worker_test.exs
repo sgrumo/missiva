@@ -5,6 +5,7 @@ defmodule Missiva.Messaging.DispatchWorkerTest do
   alias Missiva.Messaging
   alias Missiva.Messaging.DispatchWorker
   alias Missiva.Messaging.Message
+  alias Missiva.Vault
 
   setup do
     tenant = insert(:tenant)
@@ -20,6 +21,13 @@ defmodule Missiva.Messaging.DispatchWorkerTest do
       Enum.find(all_enqueued(worker: DispatchWorker), &(&1.args["message_id"] == message.id))
 
     {message, job.args}
+  end
+
+  defp args_at(message_id, cursor) do
+    Enum.find_value(all_enqueued(worker: DispatchWorker), fn job ->
+      payload = job.args["payload"] |> Base.decode64!() |> Vault.decrypt!() |> Jason.decode!()
+      if job.args["message_id"] == message_id and payload["cursor"] == cursor, do: job.args
+    end)
   end
 
   defp status(id), do: Repo.get!(Message, id).status
@@ -45,11 +53,12 @@ defmodule Missiva.Messaging.DispatchWorkerTest do
     assert status(message.id) == :queued
   end
 
-  test "fails the message when transient retries are exhausted", ctx do
+  test "fails the message when transient retries are exhausted (no fallback)", ctx do
     insert(:provider_credential, channel: :sms)
     {message, args} = enqueue(ctx.tenant, ctx.api_key, %{content: %{"simulate" => "transient"}})
 
-    assert :ok = perform_job(DispatchWorker, args, attempt: 5, max_attempts: 5)
+    assert {:cancel, :simulated_transient_failure} =
+             perform_job(DispatchWorker, args, attempt: 5, max_attempts: 5)
 
     reloaded = Repo.get!(Message, message.id)
     assert reloaded.status == :failed
@@ -113,5 +122,111 @@ defmodule Missiva.Messaging.DispatchWorkerTest do
     }
 
     assert {:cancel, :message_not_found} = perform_job(DispatchWorker, args)
+  end
+
+  describe "fallback chain" do
+    test "falls back to the next channel under the same id and sends", ctx do
+      insert(:provider_credential, channel: :sms)
+      insert(:provider_credential, channel: :email)
+
+      {:ok, message} =
+        Messaging.create_message(ctx.tenant, ctx.api_key, %{
+          channel: :sms,
+          recipient: "+391234567812",
+          content: %{"simulate" => "permanent"},
+          fallback: [%{"channel" => "email", "recipient" => "user@example.com"}]
+        })
+
+      assert :ok = perform_job(DispatchWorker, args_at(message.id, 0))
+
+      requeued = Repo.get!(Message, message.id)
+      assert requeued.channel == :email
+      assert requeued.status == :queued
+
+      assert :ok = perform_job(DispatchWorker, args_at(message.id, 1))
+
+      done = Repo.get!(Message, message.id)
+      assert done.status == :sent
+      assert done.channel == :email
+
+      {:ok, with_events} = Messaging.get_message(ctx.tenant, message.id)
+
+      assert [{:queued, :sms}, {:failed, :sms}, {:sent, :email}] =
+               Enum.map(with_events.delivery_events, &{&1.status, &1.channel})
+    end
+
+    test "marks the message failed when the whole chain is exhausted", ctx do
+      insert(:provider_credential, channel: :sms)
+      insert(:provider_credential, channel: :email)
+
+      {:ok, message} =
+        Messaging.create_message(ctx.tenant, ctx.api_key, %{
+          channel: :sms,
+          recipient: "+391234567812",
+          content: %{"simulate" => "permanent"},
+          fallback: [
+            %{
+              "channel" => "email",
+              "recipient" => "u@e.com",
+              "content" => %{"simulate" => "permanent"}
+            }
+          ]
+        })
+
+      assert :ok = perform_job(DispatchWorker, args_at(message.id, 0))
+      assert {:cancel, _} = perform_job(DispatchWorker, args_at(message.id, 1))
+
+      assert status(message.id) == :failed
+    end
+
+    test "a not-permitted condition triggers fallback", ctx do
+      insert(:provider_credential, channel: :sms)
+      insert(:provider_credential, channel: :email)
+
+      {:ok, message} =
+        Messaging.create_message(ctx.tenant, ctx.api_key, %{
+          channel: :sms,
+          recipient: "+391234567812",
+          content: %{"simulate" => "not_permitted"},
+          fallback: [%{"channel" => "email", "recipient" => "user@example.com"}]
+        })
+
+      assert :ok = perform_job(DispatchWorker, args_at(message.id, 0))
+      assert :ok = perform_job(DispatchWorker, args_at(message.id, 1))
+
+      assert status(message.id) == :sent
+    end
+
+    test "a new_message step forks a linked message that carries the alternate content", ctx do
+      insert(:provider_credential, channel: :sms)
+      insert(:provider_credential, channel: :email)
+
+      {:ok, message} =
+        Messaging.create_message(ctx.tenant, ctx.api_key, %{
+          channel: :sms,
+          recipient: "+391234567812",
+          content: %{"simulate" => "permanent"},
+          fallback: [
+            %{
+              "channel" => "email",
+              "recipient" => "user@example.com",
+              "content" => %{"body" => "alt"},
+              "new_message" => true
+            }
+          ]
+        })
+
+      assert :ok = perform_job(DispatchWorker, args_at(message.id, 0))
+
+      original = Repo.get!(Message, message.id)
+      assert original.status == :failed
+
+      forked = Repo.get_by!(Message, fallback_of_id: message.id)
+      assert forked.channel == :email
+      assert forked.status == :queued
+
+      assert :ok = perform_job(DispatchWorker, args_at(forked.id, 1))
+      assert status(forked.id) == :sent
+    end
   end
 end

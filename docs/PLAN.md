@@ -127,14 +127,44 @@ The API surface from DESIDERATA §3.1. Wire the deferred decisions here.
   `ProviderCredential` + real provider limits); superadmin rate-limit cap → Step 3 (needs the
   superadmin surface); per-tenant daily quota → later.
 
-#### 2.3 Fallback chain (FR-SEND-6)
-- Per DESIDERATA §5.2 (same-id-if-permitted vs new message; per-channel recipient;
-  superadmin-capped retries).
+#### 2.3 Fallback chain (FR-SEND-6) ✅ COMPLETE
+- ~~**Ordered chain**~~ ✅ request shape: flat primary `{channel, recipient, content}` + optional
+  `fallback: [{channel, recipient, content, new_message?}]` (backward compatible). The chain
+  lives **Cloak-encrypted** in the job payload (`%{chain, cursor}`) — never on `Message`.
+- ~~**Trigger**~~ ✅ a step that hard-fails (`:permanent`), is **`:not_permitted`** (new sender
+  outcome, e.g. WhatsApp window), or exhausts transient retries → falls over to the next step.
+  Single-attempt sends behave exactly as before (terminal `:failed`).
+- ~~**Per-step recipient + message-id model (both)**~~ ✅ same-id by default (`advance_to_fallback`:
+  one stable id, `channel`/`masked_recipient` mutate, `:failed` event for the old channel, re-queue);
+  `new_message: true` step → `fork_to_fallback` spawns a **linked new message** (`fallback_of_id`
+  self-FK) carrying the alternate content, original marked `:failed`. Worker re-enqueues per step
+  (Oban-native retries/backoff/snooze per attempt).
+- ~~**Superadmin cap**~~ ✅ config `:fallback_max_depth` (default 3 total attempts); chain over the
+  cap → **422** at send. Superadmin-UI wiring deferred to Step 3 (same as the rate-limit cap).
+- ~~**History**~~ ✅ `DeliveryEvent.channel` records which channel each event pertained to;
+  `GET` exposes per-event `channel` + `fallback_of_id`/`fallback_to_id`. Playground has a
+  simulate-outcome + fallback control.
 
-#### 2.4 Per-channel deep design (OPEN-8)
-- Starting with **WhatsApp** (service window, templates **OPEN-4**, credential/token lifecycle
-  **OPEN-6**); fills the inbound `Adapter.verify/2`/`parse/1` seams per provider. Then SMS / Email
-  / Telegram mirror the pattern.
+#### 2.4 Per-channel deep design (OPEN-8) — IN PROGRESS
+
+##### Telegram ✅ COMPLETE
+- **Outbound** `Missiva.Channels.Senders.Telegram`: `POST .../bot<token>/sendMessage` via `Req`
+  (`%{chat_id: recipient, text: content["text"], parse_mode?: content["parse_mode"]}`). Bot token
+  from `ProviderCredential.credentials["bot_token"]`. Result mapping: `403` (bot blocked / can't
+  initiate) → **`:not_permitted`** (triggers fallback); `429`/`5xx`/transport error → `:transient`;
+  every other Bot API error → `:permanent`. No DLRs (Telegram bot sends have none).
+- **Inbound** `Missiva.Channels.Adapters.Telegram`: `verify/2` constant-time-compares the
+  `X-Telegram-Bot-Api-Secret-Token` header (set as the `setWebhook` secret = the channel's inbound
+  token) against `inbound_token_hash`; `parse/1` normalizes `message` updates → `{:inbound, …}`,
+  ignores every other update kind.
+- **Wiring**: real sender + adapter registered only in the `runtime.exs` **prod** block — dev/test
+  keep Loopback + Generic so the playground stays a pure simulator. Sender HTTP is test-stubbable via
+  `:telegram_req_options` (mirrors `:webhook_req_options`). Both modules unit-tested directly
+  (`test/missiva/channels/senders/telegram_test.exs`, `.../adapters/telegram_test.exs`).
+
+##### Next — WhatsApp / SMS / Email
+- **WhatsApp** (service window, templates **OPEN-4**, credential/token lifecycle **OPEN-6**) +
+  per-provider **rate ceiling**; SMS / Email mirror the same sender + adapter pattern.
 
 ### 3. Dashboard (LiveView) + superadmin
 - Operator auth (session, `Accounts.authenticate_operator/2`), self-signup
@@ -154,4 +184,5 @@ OPEN-7 per-tenant sender identity · OPEN-8 per-channel architecture · OPEN-9 s
 - `make up` — Postgres · `mix ecto.migrate` · `mix test` · `mix precommit` (run before committing)
 - Migrations applied: tenants, citext, operators, admins, api_keys, provider_credentials,
   channel_configs, messages, delivery_events, webhooks, add_inbound_token_to_channel_configs,
-  add_oban_jobs, reshape_channel_config_rate_limit.
+  add_oban_jobs, reshape_channel_config_rate_limit, add_channel_to_delivery_events,
+  add_fallback_of_to_messages.

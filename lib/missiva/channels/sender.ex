@@ -15,6 +15,7 @@ defmodule Missiva.Channels.Sender do
           {:ok, %{provider_message_id: String.t()}}
           | {:error, :transient, term()}
           | {:error, :permanent, term()}
+          | {:error, :not_permitted, term()}
 
   @callback send(Outbound.t()) :: result()
 

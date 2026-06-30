@@ -90,8 +90,10 @@ defmodule Missiva.MessagingTest do
       refute job.args["payload"] =~ "391234567812"
 
       payload = job.args["payload"] |> Base.decode64!() |> Vault.decrypt!() |> Jason.decode!()
-      assert payload["recipient"] == "+391234567812"
-      assert payload["content"] == %{"text" => "hi"}
+      assert payload["cursor"] == 0
+
+      assert [%{"recipient" => "+391234567812", "content" => %{"text" => "hi"}}] =
+               payload["chain"]
     end
 
     test "a replayed idempotency key does not enqueue a second job", %{
@@ -104,6 +106,53 @@ defmodule Missiva.MessagingTest do
       assert {:ok, _} = Messaging.create_message(tenant, api_key, attrs)
 
       assert length(all_enqueued(worker: DispatchWorker)) == 1
+    end
+
+    test "accepts a fallback chain and carries it in the encrypted payload", %{
+      tenant: tenant,
+      api_key: api_key
+    } do
+      {:ok, message} =
+        Messaging.create_message(tenant, api_key, %{
+          channel: :sms,
+          recipient: "+391234567812",
+          fallback: [%{"channel" => "email", "recipient" => "user@example.com"}]
+        })
+
+      [job] = all_enqueued(worker: DispatchWorker)
+      payload = job.args["payload"] |> Base.decode64!() |> Vault.decrypt!() |> Jason.decode!()
+
+      assert message.channel == :sms
+      assert [%{"channel" => "sms"}, %{"channel" => "email"}] = payload["chain"]
+      refute job.args["payload"] =~ "user@example.com"
+    end
+
+    test "rejects a chain deeper than the configured cap", %{tenant: tenant, api_key: api_key} do
+      fallback =
+        for c <- ~w(email telegram whatsapp), do: %{"channel" => c, "recipient" => "+391"}
+
+      assert {:error, :unprocessable_entity, errors} =
+               Messaging.create_message(tenant, api_key, %{
+                 channel: :sms,
+                 recipient: "+391234567812",
+                 fallback: fallback
+               })
+
+      assert errors[:fallback]
+    end
+
+    test "rejects a fallback step with an unknown channel or no recipient", %{
+      tenant: tenant,
+      api_key: api_key
+    } do
+      assert {:error, :unprocessable_entity, errors} =
+               Messaging.create_message(tenant, api_key, %{
+                 channel: :sms,
+                 recipient: "+391234567812",
+                 fallback: [%{"channel" => "carrier_pigeon", "recipient" => "x"}]
+               })
+
+      assert errors[:fallback]
     end
   end
 

@@ -19,6 +19,10 @@ defmodule Missiva.Channels.Senders.Loopback do
     {:error, :permanent, :simulated_permanent_failure}
   end
 
+  def send(%Outbound{content: %{"simulate" => "not_permitted"}}) do
+    {:error, :not_permitted, :simulated_not_permitted}
+  end
+
   def send(%Outbound{}) do
     {:ok, %{provider_message_id: provider_message_id()}}
   end

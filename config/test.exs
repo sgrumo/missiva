@@ -24,6 +24,8 @@ config :missiva, Oban, testing: :manual
 
 config :missiva, :webhook_req_options, plug: {Req.Test, Missiva.Webhooks}
 
+config :missiva, :telegram_req_options, plug: {Req.Test, Missiva.Channels.Senders.Telegram}
+
 config :logger, level: :warning
 
 config :phoenix, :plug_init_mode, :runtime

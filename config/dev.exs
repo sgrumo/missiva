@@ -29,6 +29,10 @@ config :missiva, MissivaWeb.Endpoint,
 
 config :missiva, dev_routes: true
 
+config :missiva, :channel_senders, %{telegram: Missiva.Channels.Senders.Telegram}
+config :missiva, :channel_adapters, %{telegram: Missiva.Channels.Adapters.Telegram}
+config :missiva, :telegram_req_options, plug: MissivaWeb.Dev.TelegramFake
+
 config :logger, :default_formatter, format: "[$level] $message\n"
 
 config :phoenix, :stacktrace_depth, 20

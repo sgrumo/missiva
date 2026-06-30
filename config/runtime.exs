@@ -67,6 +67,9 @@ if config_env() == :prod do
       default: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: Base.decode64!(cloak_key)}
     ]
 
+  config :missiva, :channel_senders, %{telegram: Missiva.Channels.Senders.Telegram}
+  config :missiva, :channel_adapters, %{telegram: Missiva.Channels.Adapters.Telegram}
+
   config :missiva, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :missiva, MissivaWeb.Endpoint,

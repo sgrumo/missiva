@@ -4,8 +4,8 @@
 > `docs/DESIDERATA.md` (requirements), `docs/PLAN.md` (handoff / next steps),
 > `TODO.md` (deferred placeholders). All work is in the working tree — **nothing committed yet**.
 > State: data model + **Step 1 (REST API + webhook plumbing)** + **Step 2.1 (async dispatch
-> spine)** + **Step 2.2 (rate limiting / backpressure)** complete; a dev **test playground**.
-> `mix precommit` green (88 tests).
+> spine)** + **Step 2.2 (rate limiting / backpressure)** + **Step 2.3 (fallback chain)** complete;
+> a dev **test playground**. `mix precommit` green (97 tests).
 
 ---
 
@@ -55,17 +55,17 @@ Functions: `channel_types/0`, `list_channel_configs/1`, `get_channel_config/2`, 
 
 | Schema | Table | Key fields |
 |---|---|---|
-| `Message` | `messages` | `channel`, `status` (default `queued`), `masked_recipient`, `provider_message_id`, `idempotency_key`, `failure_reason`; virtual+redacted `recipient`; belongs_to tenant + api_key; has_many delivery_events |
-| `DeliveryEvent` | `delivery_events` | `status`, `provider_raw_status`, `occurred_at`; belongs_to message |
+| `Message` | `messages` | `channel`, `status` (default `queued`), `masked_recipient`, `provider_message_id`, `idempotency_key`, `failure_reason`, `fallback_of_id` (self-FK, set on a new-message fallback); virtual+redacted `recipient`; belongs_to tenant + api_key + fallback_of; has_one fallback_to; has_many delivery_events |
+| `DeliveryEvent` | `delivery_events` | `status`, `channel` (which channel the event pertained to), `provider_raw_status`, `occurred_at`; belongs_to message |
 
-- **Blind relay enforced at the changeset boundary**: `recipient` is virtual; `create_changeset` masks it (`RecipientMask`) into `masked_recipient` and the raw value is never persisted.
-- **Unified lifecycle**: `queued → sent → delivered → read → failed`.
-- `create_message/3` — **idempotent** on `(tenant_id, idempotency_key)`: returns the existing message on replay; otherwise inserts the message **and** an initial `queued` `DeliveryEvent` in one `Multi` (with a unique-constraint race fallback).
-- `get_message/2` — tenant-scoped; **preloads `delivery_events` oldest→newest**; invalid UUID → `:not_found`.
+- **Blind relay enforced at the changeset boundary**: `recipient` is virtual; `create_changeset`/`fallback_changeset` mask it (`RecipientMask`) into `masked_recipient` and the raw value is never persisted.
+- **Unified lifecycle**: `queued → sent → delivered → read → failed`. (Across a fallback chain, a per-channel `:failed` event is recorded while the message is re-queued on the next channel; the message is terminal `:failed` only when the chain/cap is exhausted — see §5b.5.)
+- `create_message/3` — **idempotent** on `(tenant_id, idempotency_key)`: returns the existing message on replay; otherwise builds + validates the **fallback chain** (over-cap → `:unprocessable_entity`), inserts the message **and** an initial `queued` `DeliveryEvent` **and** enqueues a `DispatchWorker` job (chain in the encrypted payload) in one `Multi` (with a unique-constraint race fallback).
+- `get_message/2` — tenant-scoped; **preloads `delivery_events` oldest→newest** + `fallback_to`; invalid UUID → `:not_found`.
 - `get_message_by_provider_id/1` — global lookup (used by DLR).
 - `fetch_message/1` — global lookup by id (used by the dispatch worker).
-- `create_message/3` also **enqueues a `DispatchWorker` job in the same `Multi`** (see §5b).
 - `record_event/2` — the **single status-transition entry point**: appends a `DeliveryEvent` and advances `Message.status` in one `Multi`.
+- `advance_to_fallback/4` / `fork_to_fallback/4` — the fallback transitions (§5b.5).
 - `list_messages/2` — tenant-scoped, newest-first, limit (default 50).
 
 ### 2.4 `Missiva.Webhooks` — tenant callback targets
@@ -108,12 +108,12 @@ Bearer **API key** on every authenticated request:
 - The earlier JWT/Joken scaffold (`Auth.Token`, `Auth.TokenMock`, `token_verifier` config, `joken`/`jose` deps) was **removed**. The LiveView `AuthHook` (session-based admin auth) is separate and untouched.
 
 ### 4.2 `POST /api/messages` — send (authenticated)
-- Request: flat JSON `{ "channel": "...", "recipient": "..." }`; optional **`Idempotency-Key` header**.
+- Request: flat JSON `{ "channel", "recipient", "content"? }` + optional **`fallback: [{channel, recipient, content?, new_message?}]`** chain; optional **`Idempotency-Key` header**.
 - Controller builds an atom-keyed attrs map and calls `Messaging.create_message/3` with the assigned tenant + api key.
-- **202 Accepted** (async dispatch is Step 2). **Transparent replay**: a repeated `Idempotency-Key` returns the original message with the same 202 (no 409).
-- Response (`MessageJSON.show/1`, wrapped `%{data: …}`): `id, channel, status, masked_recipient, provider_message_id, idempotency_key, inserted_at, updated_at`. The raw `recipient` is **never** returned.
-- Errors: missing recipient / unknown channel → **422**; unauthenticated → **401**.
-- Note: any `content` in the body is accepted but **not persisted or dispatched** yet (blind relay; dispatch is Step 2).
+- **202 Accepted**; dispatch is async (§5b) and falls over through the chain (§5b.5). **Transparent replay**: a repeated `Idempotency-Key` returns the original message with the same 202 (no 409).
+- Response (`MessageJSON.show/1`, wrapped `%{data: …}`): `id, channel, status, masked_recipient, provider_message_id, idempotency_key, fallback_of_id, inserted_at, updated_at`. The raw `recipient`/`content` are **never** returned or persisted.
+- Errors: missing recipient / unknown channel / invalid or over-cap fallback chain → **422**; unauthenticated → **401**.
+- `content` rides the encrypted dispatch payload to the provider; it is never persisted (blind relay).
 
 ### 4.3 `GET /api/messages/:id` — status (authenticated)
 - `Messaging.get_message/2` (tenant-scoped). Unknown/cross-tenant id or malformed UUID → **404** (no cross-tenant leakage).
@@ -165,6 +165,14 @@ Behaviour `send(Outbound.t()) :: {:ok, %{provider_message_id}} | {:error, :trans
 ### 5b.4 Rate limiting / backpressure (Step 2.2) — `Missiva.Messaging.RateLimiter`
 Per-(tenant, channel) throughput limit, **Hammer token bucket** over ETS (supervised, before Oban). The worker calls `Channels.dispatch_limit/2`: `:unlimited` → proceed; `{:limited, per_minute, burst}` → `RateLimiter.take({tenant_id, channel}, per_minute, burst)`. Over-limit → emit `:throttled` + `{:snooze, secs}` so Oban reschedules the job (Oban bumps `max_attempts`, so a snooze never burns a retry) — **backpressure, never drop**. Hammer's token bucket refills integer tokens at second granularity; per-minute semantics use a **60× token-unit scaling** (1 message = 60 units → refill `per_minute` units/s, capacity `burst*60`, cost `60`), keeping all inputs integers. The check runs *before* the provider call, and denied hits don't consume tokens. **Deferred (same limiter)**: per-provider ceiling (2.4), superadmin cap (Step 3), per-tenant daily quota (later).
 
+### 5b.5 Fallback chain (Step 2.3)
+A send carries an ordered chain: flat primary `{channel, recipient, content}` + optional `fallback: [{channel, recipient, content, new_message?}]`. `create_message/3` builds the chain, validates it (each fallback step needs a known channel + recipient; a `new_message` step needs content; total length ≤ `:fallback_max_depth`, default 3, else `:unprocessable_entity`), and enqueues a job whose **encrypted payload** is `%{chain, cursor}` — recipients/content never hit the `Message`/DB in the clear.
+
+The worker attempts `chain[cursor]`. A **terminal-for-this-channel** outcome — `{:error, :permanent, _}`, `{:error, :not_permitted, _}`, or transient retries exhausted — triggers fallback if a next step exists and `cursor+1 < cap`:
+- **same id** (default): `Messaging.advance_to_fallback/4` records a `:failed` `DeliveryEvent` for the old channel and updates the **same** `Message` to `{status: :queued, channel: next, masked_recipient: mask(next)}`, then re-enqueues at `cursor+1`.
+- **new message** (`new_message: true` step): `Messaging.fork_to_fallback/4` marks the original `:failed` and inserts a **linked** `Message` (`fallback_of_id` = original) carrying the alternate content, then enqueues its first attempt.
+Each step is its own Oban job, so retries/backoff/rate-limit-snooze apply per attempt. A duplicate/stale job (message already moved past this step) is a no-op (`message.channel != chain[cursor].channel`). When no step remains / the cap is hit → terminal `record_event(:failed)`. Telemetry adds `[:missiva, :dispatch, :fell_back]`. `GET` exposes per-event `channel`, plus `fallback_of_id` and `fallback_to_id` so a client can follow a forked chain.
+
 ## 6. Dev test playground (dev-only)
 
 `MissivaWeb.DevPlaygroundLive` at **`/dev/playground`** (gated behind `:dev_routes`; absent in test/prod). Drives the **real HTTP API** (via Req to the running endpoint), so the auth plug, controllers, and fallback are exercised as a real client would.
@@ -182,13 +190,14 @@ The playground itself has no automated tests (its routes are compiled out in `:t
 - **OPEN-3 (inbound → tenant/channel)** — dedicated **hashed, rotatable inbound token** per `ChannelConfig`; embedded in the callback URL.
 - **OPEN-5 (outbound signing)** — timestamped HMAC-SHA256 `missiva-signature`.
 
-### Resolved (Step 2.1–2.2)
+### Resolved (Step 2.1–2.3)
 - **Async dispatch** + retry/backoff via **Oban**, with the outbound `Sender` seam and a loopback sender (§5b). Raw recipient/content travel Cloak-encrypted in the job payload (blind-relay at rest).
 - **OPEN-2 (rate limiting)** — Hammer token bucket, per-(tenant, channel), `{:snooze}` backpressure (§5b.4); `rate_limit` reshaped to `rate_limit_per_minute` + `rate_limit_burst`.
+- **FR-SEND-6 (fallback chain)** — ordered chain in the encrypted payload, same-id + new-message (`fallback_of_id`) models, config depth cap, per-event channel history (§5b.5).
 
-### Deferred to Step 2.3+ / OPEN-8 (provider-specific — need a concrete provider)
+### Deferred to Step 2.4 / OPEN-8 (provider-specific — need a concrete provider)
 - Per-provider **signature verification** (FR-IN-4; `verify/2` is `:ok` for now) and per-provider **payload parsing / status mapping** (concrete adapters replace `Generic`).
-- **Fallback chain** (FR-SEND-6; 2.3), concrete channel senders/adapters + per-provider rate ceiling (2.4); superadmin rate-limit cap (Step 3); per-tenant daily quota (later).
+- Concrete channel senders/adapters + per-provider rate **ceiling** (2.4); superadmin rate-limit/fallback **cap** UI (Step 3); per-tenant daily quota (later).
 - Forwarding **retry/queue**; tenant-endpoint downtime (explicitly out of MVP).
 - Dashboard + superadmin (Step 3); drop `TelemetryUI` for LiveDashboard.
 
@@ -197,7 +206,7 @@ Full open-items index: `docs/DESIDERATA.md` §6 and `TODO.md`.
 ---
 
 ## 8. Migrations applied
-`tenants, citext, operators, admins, api_keys, provider_credentials, channel_configs, messages, delivery_events, webhooks, add_inbound_token_to_channel_configs, add_oban_jobs, reshape_channel_config_rate_limit`.
+`tenants, citext, operators, admins, api_keys, provider_credentials, channel_configs, messages, delivery_events, webhooks, add_inbound_token_to_channel_configs, add_oban_jobs, reshape_channel_config_rate_limit, add_channel_to_delivery_events, add_fallback_of_to_messages`.
 
 ## 9. Commands
 `make up` (Postgres) · `mix setup` · `mix phx.server` · `mix test` · **`mix precommit`** (compile warnings-as-errors → deps.unlock --unused → format → test) — run before committing.

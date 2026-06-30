@@ -45,6 +45,32 @@ defmodule MissivaWeb.MessageControllerTest do
       assert json_response(conn, 422)
     end
 
+    test "accepts a fallback chain", %{conn: conn} do
+      conn =
+        post(conn, ~p"/api/messages", %{
+          channel: "whatsapp",
+          recipient: "+391234567812",
+          fallback: [%{"channel" => "sms", "recipient" => "+391234567812"}]
+        })
+
+      assert %{"data" => data} = json_response(conn, 202)
+      assert data["channel"] == "whatsapp"
+      assert_enqueued(worker: DispatchWorker, args: %{"message_id" => data["id"]})
+    end
+
+    test "rejects a fallback chain deeper than the cap", %{conn: conn} do
+      fallback = for c <- ~w(sms email telegram), do: %{"channel" => c, "recipient" => "+391"}
+
+      conn =
+        post(conn, ~p"/api/messages", %{
+          channel: "whatsapp",
+          recipient: "+391234567812",
+          fallback: fallback
+        })
+
+      assert json_response(conn, 422)
+    end
+
     test "replays the original message for a repeated Idempotency-Key", %{api_key: api_key} do
       body = %{channel: "sms", recipient: "+391234567812"}
 

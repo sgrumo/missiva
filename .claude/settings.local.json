@@ -7,7 +7,8 @@
       "Bash(grep -vE \"_build|deps/|\\\\.git/|node_modules|\\\\.ex$|\\\\.exs$|\\\\.js$|\\\\.json$|\\\\.heex$|\\\\.md$|\\\\.yml$|\\\\.yaml$|\\\\.css$\")",
       "Bash(docker exec *)",
       "Bash(awk '/3\\\\.1/{p=1} p{print} /3\\\\.2|## 4|### 3\\\\.2/{if\\(p\\)exit}' docs/DESIDERATA.md)",
-      "Bash(pkill -f 'mix phx.server')"
+      "Bash(pkill -f 'mix phx.server')",
+      "Bash(grep *)"
     ]
   }
 }

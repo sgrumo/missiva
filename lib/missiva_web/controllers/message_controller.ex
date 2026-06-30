@@ -11,6 +11,7 @@ defmodule MissivaWeb.MessageController do
       channel: params["channel"],
       recipient: params["recipient"],
       content: params["content"],
+      fallback: params["fallback"],
       idempotency_key: idempotency_key(conn)
     }
 

@@ -11,6 +11,8 @@ config :missiva, Oban,
 
 config :missiva, :channel_senders, %{}
 
+config :missiva, :fallback_max_depth, 3
+
 config :missiva, MissivaWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,

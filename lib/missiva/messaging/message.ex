@@ -23,6 +23,8 @@ defmodule Missiva.Messaging.Message do
 
     belongs_to :tenant, Missiva.Accounts.Tenant
     belongs_to :api_key, Missiva.Accounts.ApiKey
+    belongs_to :fallback_of, Missiva.Messaging.Message
+    has_one :fallback_to, Missiva.Messaging.Message, foreign_key: :fallback_of_id
     has_many :delivery_events, Missiva.Messaging.DeliveryEvent
 
     timestamps(type: :utc_datetime)
@@ -43,6 +45,17 @@ defmodule Missiva.Messaging.Message do
     message
     |> cast(attrs, [:status, :provider_message_id, :failure_reason])
     |> validate_required([:status])
+  end
+
+  @spec fallback_changeset(t(), map()) :: Ecto.Changeset.t()
+  def fallback_changeset(message, attrs) do
+    message
+    |> cast(attrs, [:channel, :recipient])
+    |> put_change(:status, :queued)
+    |> put_change(:provider_message_id, nil)
+    |> validate_required([:channel, :recipient])
+    |> put_masked_recipient()
+    |> validate_required([:masked_recipient])
   end
 
   defp put_masked_recipient(
